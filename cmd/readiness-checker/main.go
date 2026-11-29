@@ -2,22 +2,16 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
-// Endpoint configuration
-type Endpoint struct {
-	Name           string
-	URL            string
-	ExpectedStatus int
-	ExpectedState  string
-}
-
-// JSON response received from the backend
+// JSON response received from backend
 type ServiceResponse struct {
 	Service string `json:"service"`
 	Status  string `json:"status"`
@@ -41,7 +35,7 @@ type TestResult struct {
 	Error          string        `json:"error,omitempty"`
 }
 
-// Execute an HTTP readiness check
+// Execute individual HTTP readiness check
 func checkEndpoint(
 	client *http.Client,
 	endpoint Endpoint,
@@ -59,15 +53,17 @@ func checkEndpoint(
 	// Measure complete check duration
 	defer func() {
 		result.ResponseTime = time.Since(startTime)
+
 		result.ResponseTimeMS =
 			float64(result.ResponseTime) /
 				float64(time.Millisecond)
 	}()
 
-	// Step 1: Send HTTP GET request
+	// Step 1: Send HTTP request
 	response, err := client.Get(endpoint.URL)
 
 	if err != nil {
+
 		result.ErrorType = "CONNECTION_ERROR"
 
 		if os.IsTimeout(err) {
@@ -75,6 +71,7 @@ func checkEndpoint(
 		}
 
 		result.Error = err.Error()
+
 		return result
 	}
 
@@ -82,14 +79,18 @@ func checkEndpoint(
 
 	result.ActualStatus = response.StatusCode
 
-	// Step 2: Read response body with a size limit
+	// Step 2: Read response body
 	const maxBodySize = 64 * 1024
 
 	body, err := io.ReadAll(
-		io.LimitReader(response.Body, maxBodySize+1),
+		io.LimitReader(
+			response.Body,
+			maxBodySize+1,
+		),
 	)
 
 	if err != nil {
+
 		result.ErrorType = "BODY_READ_ERROR"
 
 		if os.IsTimeout(err) {
@@ -97,12 +98,15 @@ func checkEndpoint(
 		}
 
 		result.Error = err.Error()
+
 		return result
 	}
 
 	if len(body) > maxBodySize {
+
 		result.ErrorType = "BODY_TOO_LARGE"
 		result.Error = "Response exceeds 64 KiB limit"
+
 		return result
 	}
 
@@ -112,8 +116,10 @@ func checkEndpoint(
 	err = json.Unmarshal(body, &serviceResponse)
 
 	if err != nil {
+
 		result.ErrorType = "INVALID_JSON"
 		result.Error = err.Error()
+
 		return result
 	}
 
@@ -137,7 +143,8 @@ func checkEndpoint(
 	}
 
 	// Step 6: Validate required JSON fields
-	if result.Service == "" || result.ActualState == "" {
+	if strings.TrimSpace(result.Service) == "" ||
+		strings.TrimSpace(result.ActualState) == "" {
 
 		result.ErrorType = "MISSING_JSON_FIELDS"
 		result.Error = "Required service or status field missing"
@@ -145,7 +152,7 @@ func checkEndpoint(
 		return result
 	}
 
-	// Step 7: Validate application readiness state
+	// Step 7: Validate service state
 	if result.ActualState != result.ExpectedState {
 
 		result.ErrorType = "STATE_MISMATCH"
@@ -165,7 +172,7 @@ func checkEndpoint(
 	return result
 }
 
-// Display individual readiness test result
+// Display individual readiness result
 func printResult(result TestResult) {
 
 	status := "PASS"
@@ -196,13 +203,14 @@ func printResult(result TestResult) {
 	)
 
 	if result.Message != "" {
+
 		fmt.Printf(
 			"  Message       : %s\n",
 			result.Message,
 		)
 	}
 
-	// Display failure information
+	// Display failure details
 	if !result.Passed {
 
 		fmt.Printf(
@@ -215,8 +223,7 @@ func printResult(result TestResult) {
 			result.Error,
 		)
 
-		// Generate structured diagnostic JSON
-		// This will later be used by the AI module
+		// Structured input for future AI diagnostics
 		diagnosticJSON, err := json.MarshalIndent(
 			result,
 			"",
@@ -224,6 +231,7 @@ func printResult(result TestResult) {
 		)
 
 		if err == nil {
+
 			fmt.Println("\n  Diagnostic JSON:")
 			fmt.Println(string(diagnosticJSON))
 		}
@@ -233,53 +241,87 @@ func printResult(result TestResult) {
 // Main application
 func main() {
 
+	// Allow custom YAML configuration path
+	configPath := flag.String(
+		"config",
+		"config.yaml",
+		"Path to YAML configuration file",
+	)
+
+	flag.Parse()
+
 	fmt.Println("==========================================")
 	fmt.Println(" AI Cloud Readiness Testing Framework")
 	fmt.Println("==========================================")
 
-	// HTTP client configuration
+	// Step 1: Load configuration
+	config, err := loadConfig(*configPath)
+
+	if err != nil {
+
+		fmt.Fprintf(
+			os.Stderr,
+			"\nConfiguration error: %v\n",
+			err,
+		)
+
+		os.Exit(2)
+	}
+
+	fmt.Printf(
+		"\nConfiguration loaded : %s\n",
+		*configPath,
+	)
+
+	fmt.Printf(
+		"Configured endpoints : %d\n",
+		len(config.Endpoints),
+	)
+
+	fmt.Printf(
+		"HTTP timeout         : %d seconds\n",
+		config.TimeoutSeconds,
+	)
+
+	// Step 2: Display future AI configuration
+	if config.AI.Enabled {
+
+		fmt.Println("AI diagnostics       : Requested")
+
+		fmt.Printf(
+			"AI provider          : %s\n",
+			config.AI.Provider,
+		)
+
+		fmt.Printf(
+			"AI model             : %s\n",
+			config.AI.Model,
+		)
+
+		fmt.Println(
+			"AI integration is not implemented yet.",
+		)
+
+	} else {
+
+		fmt.Println(
+			"AI diagnostics       : Disabled",
+		)
+	}
+
+	// Step 3: Create HTTP client
 	client := &http.Client{
-		Timeout: 5 * time.Second,
+
+		Timeout: time.Duration(
+			config.TimeoutSeconds,
+		) * time.Second,
 
 		CheckRedirect: func(
 			req *http.Request,
 			via []*http.Request,
 		) error {
-			return http.ErrUseLastResponse
-		},
-	}
 
-	// Endpoint configurations
-	endpoints := []Endpoint{
-		{
-			Name:           "Application Health",
-			URL:            "http://localhost:8080/healthz",
-			ExpectedStatus: http.StatusOK,
-			ExpectedState:  "healthy",
-		},
-		{
-			Name:           "Application Readiness",
-			URL:            "http://localhost:8080/readyz",
-			ExpectedStatus: http.StatusOK,
-			ExpectedState:  "ready",
-		},
-		{
-			Name:           "Authentication Service",
-			URL:            "http://localhost:8080/api/auth/ready",
-			ExpectedStatus: http.StatusOK,
-			ExpectedState:  "ready",
-		},
-		{
-			Name:           "Payment Service",
-			URL:            "http://localhost:8080/api/payment/ready",
-			ExpectedStatus: http.StatusOK,
-			ExpectedState:  "ready",
-		},
-		{
-			Name:           "Data Service",
-			URL:            "http://localhost:8080/api/data/ready",
-			ExpectedStatus: http.StatusOK,
-			ExpectedState:  "ready",
+			return http.ErrUseLastResponse
 		},
 	}
 
@@ -290,10 +332,13 @@ func main() {
 
 	fmt.Println("\nExecuting readiness checks...")
 
-	// Execute all configured readiness tests
-	for _, endpoint := range endpoints {
+	// Step 4: Execute configured tests
+	for _, endpoint := range config.Endpoints {
 
-		result := checkEndpoint(client, endpoint)
+		result := checkEndpoint(
+			client,
+			endpoint,
+		)
 
 		printResult(result)
 
@@ -306,22 +351,29 @@ func main() {
 
 	totalDuration := time.Since(suiteStart)
 
-	// Final test summary
+	// Step 5: Display summary
 	fmt.Println("\n==========================================")
 	fmt.Println(" TEST SUMMARY")
 	fmt.Println("==========================================")
 
-	fmt.Printf("Total tests : %d\n", len(endpoints))
+	fmt.Printf(
+		"Total tests : %d\n",
+		len(config.Endpoints),
+	)
+
 	fmt.Printf("Passed      : %d\n", passed)
 	fmt.Printf("Failed      : %d\n", failed)
+
 	fmt.Printf(
 		"Duration    : %s\n",
 		totalDuration.Round(time.Microsecond),
 	)
 
-	// Return failure exit code for CI/CD
+	// Step 6: Return appropriate exit code
 	if failed > 0 {
+
 		fmt.Println("Overall     : NOT READY")
+
 		os.Exit(1)
 	}
 
