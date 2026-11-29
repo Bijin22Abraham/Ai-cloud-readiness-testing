@@ -1,0 +1,6 @@
+
+# Generated runtime files
+/reports/
+/logs/
+/bin/
+/readiness-checker

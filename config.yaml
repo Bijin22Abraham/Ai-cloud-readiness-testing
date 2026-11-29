@@ -1,43 +1,39 @@
 
-
-
-# HTTP client configuration
 timeout_seconds: 5
 
-# Cloud service endpoints
-endpoints:
+report_directory: reports
 
+endpoints:
   - name: Application Health
     url: http://localhost:8080/healthz
     expected_status: 200
     expected_state: healthy
+    max_response_time_ms: 1000
 
   - name: Application Readiness
     url: http://localhost:8080/readyz
     expected_status: 200
     expected_state: ready
+    max_response_time_ms: 1000
 
   - name: Authentication Service
     url: http://localhost:8080/api/auth/ready
     expected_status: 200
     expected_state: ready
+    max_response_time_ms: 1000
 
   - name: Payment Service
     url: http://localhost:8080/api/payment/ready
     expected_status: 200
     expected_state: ready
+    max_response_time_ms: 1000
 
   - name: Data Service
     url: http://localhost:8080/api/data/ready
     expected_status: 200
     expected_state: ready
-  
-  - name: Health Verification
-    url: http://localhost:8080/healthz
-    expected_status: 200
-    expected_state: healthy
+    max_response_time_ms: 1000
 
-# Future AI-assisted diagnostics
 ai:
   enabled: false
   provider: ollama
