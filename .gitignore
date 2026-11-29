@@ -4,3 +4,6 @@
 /logs/
 /bin/
 /readiness-checker
+
+/coverage.out
+/coverage.html
