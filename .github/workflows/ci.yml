@@ -1,0 +1,51 @@
+name: Go and Docker CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify dependencies and formatting
+        run: |
+          go mod download
+          go mod verify
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            printf 'Unformatted files:\n%s\n' "$unformatted"
+            exit 1
+          fi
+      - name: Static analysis and build
+        run: |
+          go vet ./...
+          go build ./...
+      - name: Unit and integration tests with coverage
+        run: |
+          go test -race -count=1 -coverprofile=coverage.out ./...
+          go tool cover -func=coverage.out
+      - name: End-to-end tests
+        run: go test -tags=e2e ./tests/e2e -v -count=1 -timeout=5m
+      - name: Docker smoke tests
+        run: bash scripts/docker-smoke.sh
+      - name: Upload coverage and mock readiness reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-evidence
+          path: |
+            coverage.out
+            reports/docker-smoke.*/*/*.json
+          if-no-files-found: warn
+          retention-days: 7

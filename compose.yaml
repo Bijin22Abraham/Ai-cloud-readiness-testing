@@ -1,0 +1,25 @@
+services:
+  mock-service:
+    image: ai-cloud-readiness:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["mock-service", "-addr", ":8080", "-payment-ready=${PAYMENT_READY:-true}"]
+    ports:
+      - "127.0.0.1:${MOCK_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+  checker:
+    image: ai-cloud-readiness:local
+    command: ["readiness-checker", "-config", "/app/config.docker.yaml"]
+    user: "${LOCAL_UID:-65532}:${LOCAL_GID:-65532}"
+    depends_on:
+      mock-service:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ${REPORTS_DIR:-./reports}
+        target: /app/reports

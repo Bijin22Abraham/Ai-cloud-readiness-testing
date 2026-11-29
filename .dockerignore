@@ -1,0 +1,8 @@
+*
+!go.mod
+!go.sum
+!cmd/
+!cmd/**
+!config.docker.yaml
+!Dockerfile
+**/*_test.go
