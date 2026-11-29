@@ -131,7 +131,7 @@ func main() {
 	}
 	fmt.Printf("Configuration loaded : %s\nConfigured endpoints : %d\nHTTP timeout         : %d seconds\n", *configPath, len(config.Endpoints), config.TimeoutSeconds)
 	if config.AI.Enabled {
-		fmt.Printf("AI requested (%s / %s), not implemented yet\n", config.AI.Provider, config.AI.Model)
+		fmt.Printf("AI diagnostics       : Enabled (%s / %s)\n", config.AI.Provider, config.AI.Model)
 	} else {
 		fmt.Println("AI diagnostics       : Disabled")
 	}
@@ -157,6 +157,21 @@ func main() {
 		report.Overall = "NOT READY"
 	}
 	fmt.Printf("\nTEST SUMMARY\nTotal tests : %d\nPassed      : %d\nFailed      : %d\nDuration    : %.2f ms\nOverall     : %s\n", report.Total, report.Passed, report.Failed, report.DurationMS, report.Overall)
+	report.AIAnalysis = analyzeFailures(config.AI, report.Results)
+	fmt.Printf("AI analysis : %s\n", report.AIAnalysis.Status)
+	if report.AIAnalysis.Status == "completed" {
+		fmt.Printf("AI summary (advisory): %q\n", report.AIAnalysis.Summary)
+		for _, cause := range report.AIAnalysis.PossibleCauses {
+			fmt.Printf("  Possible cause: %q\n", cause)
+		}
+		for _, action := range report.AIAnalysis.SuggestedActions {
+			fmt.Printf("  Suggested action: %q\n", action)
+		}
+		logger.Info("ai_completed", "duration_ms", report.AIAnalysis.DurationMS)
+	} else if report.AIAnalysis.Status == "unavailable" {
+		fmt.Printf("AI unavailable: %s\n", report.AIAnalysis.Error)
+		logger.Warn("ai_unavailable", "error", report.AIAnalysis.Error)
+	}
 	path, err := saveReport(config.ReportDirectory, report)
 	if err != nil {
 		logger.Error("report_write_failed", "error", err.Error())
